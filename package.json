@@ -1,0 +1,22 @@
+{
+  "name": "@supportagentprotocol/sdk",
+  "version": "1.0.0",
+  "description": "Zero-dependency TypeScript / Node.js SDK for the Open Support Agent Protocol (OSAP v1.0)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.mjs",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": ["osap", "support-agent-protocol", "mcp", "a2a", "sre", "ai-agents", "governance"]
+}
