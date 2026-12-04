@@ -57,16 +57,32 @@ export function buildActionProposal(input) {
   };
 }
 
+export function buildContinuityCapsule(input) {
+  return {
+    capsule_id: `cap_${crypto.randomBytes(8).toString("hex")}`,
+    case_reference: input.case_reference,
+    from_agent_key: input.from_agent_key,
+    to_agent_key: input.to_agent_key,
+    resource_key: input.resource_key,
+    fence_version_issued: input.fence_version_issued,
+    trigger_reason: input.trigger_reason,
+    checked_evidence: input.checked_evidence,
+    actions_already_attempted: input.actions_already_attempted ?? [],
+    current_hypothesis: input.current_hypothesis,
+    must_verify_before_write: true,
+  };
+}
+
 export function signRequestHeaders(agentKey, secret, rawBody) {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomBytes(12).toString("hex");
   const sig = crypto.createHmac("sha256", secret).update(`${ts}.${rawBody}`, "utf8").digest("hex");
   return {
     "Content-Type": "application/json",
-    "X-CaseZero-Agent": agentKey,
-    "X-CaseZero-Timestamp": ts,
-    "X-CaseZero-Nonce": nonce,
-    "X-CaseZero-Signature": `sha256=${sig}`,
+    "X-OSAP-Agent": agentKey,
+    "X-OSAP-Timestamp": ts,
+    "X-OSAP-Nonce": nonce,
+    "X-OSAP-Signature": `sha256=${sig}`,
   };
 }
 
@@ -80,24 +96,53 @@ export class OSAPClient {
     this.contained = false;
   }
 
-  async _post(path, payload) {
-    if (this.contained) throw new Error("HTTP 403 CONTAINED: Agent halted by kill-switch.");
-    const raw = JSON.stringify(payload);
+  async _request(method, path, payload) {
+    if (this.contained && method !== "GET") throw new Error("HTTP 403 CONTAINED: Agent halted by kill-switch.");
+    const raw = payload !== undefined ? JSON.stringify(payload) : "";
     let headers;
     if (this.hmacSecret) {
       headers = signRequestHeaders(this.agentKey, this.hmacSecret, raw);
     } else if (this.oidcBearerToken) {
-      headers = { "Content-Type": "application/json", Authorization: `Bearer ${this.oidcBearerToken}`, "X-CaseZero-Agent": this.agentKey };
+      headers = { "Content-Type": "application/json", Authorization: `Bearer ${this.oidcBearerToken}`, "X-OSAP-Agent": this.agentKey };
     } else {
       throw new Error("OSAPClient requires hmacSecret or oidcBearerToken.");
     }
-    const resp = await fetch(`${this.baseUrl}${path}`, { method: "POST", headers, body: raw, redirect: "error" });
+    const resp = await fetch(`${this.baseUrl}${path}`, { method, headers, body: method === "GET" ? undefined : raw, redirect: "error" });
     const txt = await resp.text();
     if (!resp.ok) {
       if (txt.includes("CONTAINED")) this.contained = true;
       throw new Error(`HTTP ${resp.status}: ${txt}`);
     }
     return txt ? JSON.parse(txt) : {};
+  }
+
+  async acquireLease(opts) {
+    return this._request("POST", `/osap/v1/${this.tenantId}/leases/acquire`, {
+      agent_key: this.agentKey,
+      resource_key: opts.resourceKey,
+      proposed_action: opts.proposedAction,
+      case_reference: opts.caseReference ?? "",
+      lease_seconds: opts.leaseSeconds ?? 90,
+    });
+  }
+
+  async releaseLease(lockId, promoteQueued = false) {
+    return this._request("POST", `/osap/v1/${this.tenantId}/leases/${encodeURIComponent(lockId)}/release`, {
+      agent_key: this.agentKey,
+      promote_queued: promoteQueued,
+    });
+  }
+
+  async submitFinding(opts) {
+    return this._request("POST", `/osap/v1/${this.tenantId}/findings`, {
+      case_reference: opts.caseReference,
+      agent_key: this.agentKey,
+      vendor: opts.vendor ?? "",
+      summary: opts.summary,
+      confidence: opts.confidence ?? 0.8,
+      observations: opts.observations ?? [],
+      trust: "untrusted_external_agent_output",
+    });
   }
 
   async proposeAction(opts) {
@@ -110,6 +155,14 @@ export class OSAPClient {
       rollback_plan: opts.rollbackPlan,
       case_reference: opts.caseReference,
     });
-    return this._post(`/agent-api/${this.tenantId}/actions/propose`, proposal);
+    return this._request("POST", `/osap/v1/${this.tenantId}/actions/propose`, proposal);
+  }
+
+  async handoffCapsule(capsule) {
+    return this._request("POST", `/osap/v1/${this.tenantId}/capsules/handoff`, capsule);
+  }
+
+  async getTrustReceipt(caseReference) {
+    return this._request("GET", `/osap/v1/${this.tenantId}/receipts/${encodeURIComponent(caseReference)}`);
   }
 }

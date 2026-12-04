@@ -33,9 +33,25 @@ export function buildActionProposal(input: {
   case_reference?: string;
   stop_conditions?: string[];
 }): Record<string, unknown>;
+export function buildContinuityCapsule(input: {
+  case_reference: string;
+  from_agent_key: string;
+  to_agent_key: string;
+  resource_key: string;
+  fence_version_issued: number;
+  trigger_reason: string;
+  checked_evidence: string[];
+  current_hypothesis: string;
+  actions_already_attempted?: string[];
+}): Record<string, unknown>;
 export function signRequestHeaders(agentKey: string, secret: string, rawBody: string): Record<string, string>;
 export class OSAPClient {
   contained: boolean;
   constructor(opts: { baseUrl: string; tenantId: string; agentKey: string; hmacSecret?: string; oidcBearerToken?: string });
+  acquireLease(opts: { resourceKey: string; proposedAction: string; caseReference?: string; leaseSeconds?: number }): Promise<Record<string, unknown>>;
+  releaseLease(lockId: string, promoteQueued?: boolean): Promise<Record<string, unknown>>;
+  submitFinding(opts: { caseReference: string; summary: string; confidence?: number; observations?: string[]; vendor?: string }): Promise<Record<string, unknown>>;
   proposeAction(opts: { capability: string; targetResource: string; arguments?: Record<string, unknown>; rationale: string; rollbackPlan: string; caseReference?: string }): Promise<Record<string, unknown>>;
+  handoffCapsule(capsule: Record<string, unknown>): Promise<Record<string, unknown>>;
+  getTrustReceipt(caseReference: string): Promise<Record<string, unknown>>;
 }

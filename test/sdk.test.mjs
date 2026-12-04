@@ -32,7 +32,7 @@ test("buildManifest sets OSAP v1.0 defaults and deterministic fingerprint", () =
   assert.equal(m.manifest_fingerprint.length, 64);
 });
 
-test("signRequestHeaders computes valid HMAC-SHA256 with timestamp and nonce", () => {
+test("signRequestHeaders computes valid neutral X-OSAP HMAC-SHA256 with timestamp and nonce", () => {
   const prop = buildActionProposal({
     agent_key: "checkout-sre",
     capability: "apps.restart_revision",
@@ -42,7 +42,7 @@ test("signRequestHeaders computes valid HMAC-SHA256 with timestamp and nonce", (
   });
   const raw = JSON.stringify(prop);
   const hdrs = signRequestHeaders("checkout-sre", "secret-123", raw);
-  const expected = "sha256=" + crypto.createHmac("sha256", "secret-123").update(`${hdrs["X-CaseZero-Timestamp"]}.${raw}`, "utf8").digest("hex");
-  assert.equal(hdrs["X-CaseZero-Signature"], expected);
-  assert.equal(hdrs["X-CaseZero-Agent"], "checkout-sre");
+  const expected = "sha256=" + crypto.createHmac("sha256", "secret-123").update(`${hdrs["X-OSAP-Timestamp"]}.${raw}`, "utf8").digest("hex");
+  assert.equal(hdrs["X-OSAP-Signature"], expected);
+  assert.equal(hdrs["X-OSAP-Agent"], "checkout-sre");
 });
