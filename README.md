@@ -5,7 +5,7 @@ Zero-dependency Apache-2.0 TypeScript & Node.js 20+ SDK for making any Support o
 ## Usage
 
 ```ts
-import { argumentsSha256, buildManifest, buildActionProposal, OSAPClient } from "@supportagentprotocol/sdk";
+import { buildManifest, buildActionProposal, OSAPClient } from "@supportagentprotocol/sdk";
 
 const manifest = buildManifest({
   agent_id: "contoso.checkout-sre",
@@ -26,9 +26,6 @@ const client = new OSAPClient({
   hmacSecret: process.env.OSAP_AGENT_SECRET!,
 });
 
-// Pull egress-redacted handover context before taking over an incident
-const context = await client.getCaseContext("INC0091201", "checkout-api");
-
 const proposal = await client.proposeAction({
   capability: "apps.restart_revision",
   targetResource: "checkout-api",
@@ -36,7 +33,6 @@ const proposal = await client.proposeAction({
   rationale: "HTTP 503 worker_pool_wedged confirmed by live probe.",
   rollbackPlan: "Shift 100% traffic to prior healthy revision.",
 });
-const argsDigest = argumentsSha256({ app_name: "checkout-api" });
 ```
 
 ## Run Tests

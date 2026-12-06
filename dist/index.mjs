@@ -73,26 +73,6 @@ export function buildContinuityCapsule(input) {
   };
 }
 
-function canonicalValue(val) {
-  if (Array.isArray(val)) return val.map(canonicalValue);
-  if (val && typeof val === "object") {
-    const out = {};
-    for (const k of Object.keys(val).sort()) {
-      out[k] = canonicalValue(val[k]);
-    }
-    return out;
-  }
-  return val;
-}
-
-export function canonicalArgumentsJson(args) {
-  return JSON.stringify(args && typeof args === "object" && !Array.isArray(args) ? canonicalValue(args) : {});
-}
-
-export function argumentsSha256(args) {
-  return crypto.createHash("sha256").update(canonicalArgumentsJson(args), "utf8").digest("hex");
-}
-
 export function signRequestHeaders(agentKey, secret, rawBody) {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomBytes(12).toString("hex");
@@ -168,11 +148,6 @@ export class OSAPClient {
     if (opts.caseReference) payload.case_reference = opts.caseReference;
     if (opts.targetResource) payload.target_resource = opts.targetResource;
     return this._request("POST", `/osap/v1/${this.tenantId}/findings`, payload);
-  }
-
-  async getCaseContext(caseReference, targetResource) {
-    const q = targetResource ? `?target_resource=${encodeURIComponent(targetResource)}` : "";
-    return this._request("GET", `/osap/v1/${this.tenantId}/cases/${encodeURIComponent(caseReference)}/context${q}`);
   }
 
   async proposeAction(opts) {

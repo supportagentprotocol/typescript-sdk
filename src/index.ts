@@ -118,26 +118,6 @@ export function buildContinuityCapsule(input: {
   };
 }
 
-function canonicalValue(val: unknown): unknown {
-  if (Array.isArray(val)) return val.map(canonicalValue);
-  if (val && typeof val === "object") {
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(val as Record<string, unknown>).sort()) {
-      out[k] = canonicalValue((val as Record<string, unknown>)[k]);
-    }
-    return out;
-  }
-  return val;
-}
-
-export function canonicalArgumentsJson(args?: Record<string, unknown> | null): string {
-  return JSON.stringify(args && typeof args === "object" && !Array.isArray(args) ? canonicalValue(args) : {});
-}
-
-export function argumentsSha256(args?: Record<string, unknown> | null): string {
-  return crypto.createHash("sha256").update(canonicalArgumentsJson(args), "utf8").digest("hex");
-}
-
 export function signRequestHeaders(agentKey: string, secret: string, rawBody: string): Record<string, string> {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomBytes(12).toString("hex");
@@ -224,11 +204,6 @@ export class OSAPClient {
     if (opts.caseReference) payload.case_reference = opts.caseReference;
     if (opts.targetResource) payload.target_resource = opts.targetResource;
     return this.request("POST", `/osap/v1/${this.tenantId}/findings`, payload);
-  }
-
-  async getCaseContext(caseReference: string, targetResource?: string) {
-    const q = targetResource ? `?target_resource=${encodeURIComponent(targetResource)}` : "";
-    return this.request("GET", `/osap/v1/${this.tenantId}/cases/${encodeURIComponent(caseReference)}/context${q}`);
   }
 
   async proposeAction(opts: {
