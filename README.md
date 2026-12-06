@@ -20,7 +20,7 @@ const manifest = buildManifest({
 });
 
 const client = new OSAPClient({
-  baseUrl: "https://casezero.io",
+  baseUrl: "https://control-plane.example.com",
   tenantId: "tenant_example",
   agentKey: "checkout-sre",
   hmacSecret: process.env.OSAP_AGENT_SECRET!,
