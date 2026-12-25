@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
-import { buildManifest, buildActionProposal, computeManifestFingerprint, OSAPClient, signRequestHeaders } from "../dist/index.mjs";
+import { buildManifest, buildActionProposal, computeManifestFingerprint, mayChangeNow, OSAPClient, signRequestHeaders } from "../dist/index.mjs";
 
 test("manifest fingerprint matches Python canonical SHA-256 byte-for-byte", () => {
   const fp = computeManifestFingerprint({
@@ -70,4 +70,35 @@ test("OSAPClient target-only submitFinding calls canonical route", async () => {
   } finally {
     srv.close();
   }
+});
+
+test("OSAPClient waits for its permit, ends it, and halts when it is blocked", async () => {
+  const opened = { state: "open", may_change_now: true, until: "2999-01-01T00:00:00Z" };
+  const answers = [[200, { state: "waiting_for_approval", may_change_now: false }], [200, opened], [200, { state: "closing", may_change_now: false }],
+    [200, { state: "refused", may_change_now: false, next: "A person refused it." }], [403, { detail: "EXTERNAL_AGENT_BLOCKED: Agent status is 'quarantined'." }]];
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      seen.push(`${req.method} ${req.url}`);
+      const [code, body] = answers.shift();
+      res.writeHead(code, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    });
+  });
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  try {
+    const cli = new OSAPClient({ baseUrl: `http://127.0.0.1:${srv.address().port}`, tenantId: "t1", agentKey: "checkout-sre", hmacSecret: "sec" });
+    assert.deepEqual(await cli.waitForPermit("prm_1", { pauseMs: 1 }), opened);
+    await cli.reportDone("prm_1", "Restarted it.");
+    assert.deepEqual(seen, ["GET /osap/v1/t1/permits/prm_1?wait=20", "GET /osap/v1/t1/permits/prm_1?wait=20", "POST /osap/v1/t1/permits/prm_1/done"]);
+    await assert.rejects(cli.waitForPermit("prm_1", { pauseMs: 1 }), /A person refused it/);
+    await assert.rejects(cli.permitStatus("prm_1"), /EXTERNAL_AGENT_BLOCKED/);
+    assert.equal(cli.contained, true);
+  } finally {
+    srv.close();
+  }
+  assert.equal(mayChangeNow({ ...opened, until: "2020-01-01T00:00:00Z" }), false);
+  assert.equal(mayChangeNow({ state: "open", may_change_now: true }), false);
+  assert.equal(mayChangeNow({ ...opened, state: "closing" }), false);
 });

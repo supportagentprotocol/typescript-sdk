@@ -86,6 +86,12 @@ export function signRequestHeaders(agentKey, secret, rawBody) {
   };
 }
 
+/** True only while the agent's own permit is open. Check it right before the change. */
+export function mayChangeNow(status, now = Date.now()) {
+  const until = /(Z|[+-]\d\d:\d\d)$/.test(status.until ?? "") ? Date.parse(status.until) : NaN;
+  return status.may_change_now === true && status.state === "open" && now < until;
+}
+
 export class OSAPClient {
   constructor(opts) {
     this.baseUrl = String(opts.baseUrl || "").replace(/\/+$/, "");
@@ -110,7 +116,7 @@ export class OSAPClient {
     const resp = await fetch(`${this.baseUrl}${path}`, { method, headers, body: method === "GET" ? undefined : raw, redirect: "error" });
     const txt = await resp.text();
     if (!resp.ok) {
-      if (txt.includes("CONTAINED")) this.contained = true;
+      if (txt.includes("CONTAINED") || txt.includes("EXTERNAL_AGENT_BLOCKED")) this.contained = true;
       throw new Error(`HTTP ${resp.status}: ${txt}`);
     }
     return txt ? JSON.parse(txt) : {};
@@ -161,6 +167,29 @@ export class OSAPClient {
       case_reference: opts.caseReference,
     });
     return this._request("POST", `/osap/v1/${this.tenantId}/actions/propose`, proposal);
+  }
+
+  /** May this agent make its approved change now? (v1.1) */
+  async permitStatus(permitId, waitSeconds = 0) {
+    const wait = waitSeconds ? `?wait=${Math.max(0, Math.min(20, Math.floor(waitSeconds)))}` : "";
+    return this._request("GET", `/osap/v1/${this.tenantId}/permits/${encodeURIComponent(permitId)}${wait}`);
+  }
+
+  /** Wait for the approval and for the access. Throws when there will be none. (v1.1) */
+  async waitForPermit(permitId, opts = {}) {
+    const end = Date.now() + (opts.timeoutMs ?? 900_000);
+    for (;;) {
+      const status = await this.permitStatus(permitId, 20);
+      if (mayChangeNow(status)) return status;
+      if (status.state !== "waiting_for_approval" && status.state !== "opening") throw new Error(`PERMIT_ENDED: ${status.next || status.state}`);
+      if (Date.now() >= end) throw new Error("PERMIT_TIMEOUT: Nobody approved the change in time.");
+      await new Promise((resolve) => setTimeout(resolve, opts.pauseMs ?? 5_000));
+    }
+  }
+
+  /** End the permit. The access closes at once. Call it also when the change was not made. (v1.1) */
+  async reportDone(permitId, note = "") {
+    return this._request("POST", `/osap/v1/${this.tenantId}/permits/${encodeURIComponent(permitId)}/done`, { note });
   }
 
   async handoffCapsule(capsule) {
